@@ -157,3 +157,7 @@ input::placeholder { color: var(--suave); opacity: .8; } input::-webkit-date-and
 .puerta { min-height: 100dvh; max-width: 420px; margin: auto; padding: calc(env(safe-area-inset-top) + 24px) 20px 32px; display: grid; align-content: center; gap: 16px; } .puerta img { border-radius: 17px; }
 @media (max-width: 350px) { .barra-nav a { font-size: 9.5px; } .chip { min-width: 54px; } }
 @media (prefers-reduced-motion: reduce) { *, ::after { animation: none !important; transition: none !important; } }
+
+/* Leer turnos de una captura */
+.oculto { position: absolute; width: 1px !important; height: 1px; min-height: 0 !important; padding: 0 !important; opacity: 0; } label.btn { position: relative; cursor: pointer; } label.btn:focus-within { outline: 3px solid var(--p1); outline-offset: 2px; }
+.fila-captura img { display: block; max-width: 100%; max-height: 120px; border-radius: 6px; }

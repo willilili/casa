@@ -1,8 +1,8 @@
 // Guarda la aplicación (no los datos) para que abra sin conexión.
 // Archivos propios: primero la red, así las actualizaciones llegan solas. Librerías con versión fija: primero la copia.
-const CAJA = 'nuestra-casa-1';
+const CAJA = 'nuestra-casa-2';
 const PROPIOS = ['./', 'index.html', 'config.js', 'estilo.css', 'manifest.webmanifest', 'iconos/icono-180.png', 'iconos/icono-192.png',
-  ...['main', 'lib', 'datos', 'logica', 'ui', 'inicio', 'calendario', 'comidas', 'compra', 'casa', 'despensa', 'gastos'].map(n => `js/${n}.js`)];
+  ...['main', 'lib', 'datos', 'logica', 'ui', 'inicio', 'calendario', 'captura', 'comidas', 'compra', 'casa', 'despensa', 'gastos'].map(n => `js/${n}.js`)];
 const LIBRERIAS = ['https://cdn.jsdelivr.net/npm/htm@3.1.1/preact/standalone.module.js', 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CAJA).then(c => c.addAll([...PROPIOS, ...LIBRERIAS])).then(() => self.skipWaiting())));
