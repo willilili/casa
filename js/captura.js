@@ -93,15 +93,22 @@ export function horasDe(texto) {
 // Lunes de la semana escrita en la cabecera, si la captura la incluye
 export async function semanaDeCabecera(c, fs) {
   if (!fs.length) return null;
-  const w = await cargarLector(), f = fs[0], votos = {};
-  for (const i of [0, 1, 2, 3]) for (const k of [4, 3]) {
+  const w = await cargarLector(), votos = {};
+  for (const f of fs.slice(0, 3)) for (const i of [0, 1, 2, 3]) for (const k of [4, 3]) {
     const [a, b] = f.dias[i], { data } = await w.recognize(recorte(c, [a + 1, b - 1], f.y0 + 1, f.y1 - 1, c.width > 2200 ? k / 2 : k, true));
-    const m = data.text.match(/(\d{1,2})\s?[\/.-]\s?(\d{1,2})\s?[\/.-]\s?(20\d{2})/); if (!m) continue;
+    const m = data.text.match(/(\d{1,2})\s?[\/.-]\s?(\d{1,2})\s?[\/.-]\s?(20\d{2})/); if (!m) { if (i > 1 && !Object.keys(votos).length) break; continue; }
     const d = new Date(+m[3], m[2] - 1, +m[1], 12); if (d.getDate() !== +m[1] || d.getDay() !== i + 1) continue;
     d.setDate(d.getDate() - i); const l = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
     if ((votos[l] = (votos[l] || 0) + 1) === 2) return l;   // hacen falta dos lecturas iguales
   }
   return null;
+}
+// Parte del ancho de la casilla que ocupa lo escrito. Un horario es ancho aunque la letra sea fina; el dibujo de un comentario, no.
+function anchoTinta(c, x, y, w, h) {
+  const m = Math.max(2, Math.round(c.width / 500)), n = w - m * 2, k = h - m * 2; if (n < 8 || k < 4) return 0;
+  const d = aplanar(c, x + m, y + m, n, k).getContext('2d').getImageData(0, 0, n, k).data, g = claridad(c, x + m, y + m, n, k), cols = new Set(), e = Math.max(1, Math.round(c.width / 1200));
+  for (let q = 0; q < n * k; q++) if (d[q * 4] < 150 || g[q] < 110) for (let j = -e; j <= e; j++) cols.add(q % n + j);
+  return cols.size / w;
 }
 // Devuelve siete días: [{ turnos: [{inicio, fin}], dudoso }]
 export async function leerFila(c, f) {
@@ -112,9 +119,8 @@ export async function leerFila(c, f) {
 async function leerParte(w, c, columnas, [a, b]) {
   const dias = [];
   for (const [x0, x1] of columnas) {
-    const cel = [x0 + 1, x1 - 1], y0 = a + 1, y1 = b - 1, g = claridad(c, cel[0], y0, cel[1] - cel[0], y1 - y0);
-    if (g.reduce((n, v) => n + (v < 110), 0) < 54 * (c.width / 1178) ** 2)   // vacía, o solo con el dibujo de un comentario
-      { dias.push({ turnos: [], dudoso: false }); continue; }
+    const cel = [x0 + 1, x1 - 1], y0 = a + 1, y1 = b - 1;
+    if (anchoTinta(c, x0, a, x1 - x0, b - a) < .22) { dias.push({ turnos: [], dudoso: false }); continue; }   // vacía, o solo con el dibujo de un comentario
     // Cada casilla se lee a varios tamaños: vale si dos lecturas coinciden; si no, se marca para revisar
     const vistas = {}; let turnos = [], seguro = false;
     for (const k of [4, 3, 2, 5]) {
