@@ -68,6 +68,22 @@ function Detalle({ id, cerrar }) {
 }
 export const hojaComida = c => hoja(c.titulo, cerrar => html`<${Detalle} id=${c.id} cerrar=${cerrar} />`);
 
+// ---------- ¿Qué hacemos hoy? ----------
+function QueHacemos({ cerrar }) {
+  const S = useDatos(), H = L.hoy(), [m, setM] = useState(L.ahoraMin() <= 960 ? 'comida' : 'cena');
+  const ya = S.comidas.filter(c => c.fecha === H && c.momento === m), puestos = ya.flatMap(c => c.personas);
+  const casa = [1, 2].filter(p => L.presencia(S, H, m, p).donde !== 'fuera'), quien = casa.filter(p => !puestos.includes(p)), ideas = quien.length ? L.ideasPara(S, H, m, quien) : [];
+  const elegir = async o => { const x = await insertar('comidas', { fecha: H, momento: m, personas: quien, ...o.fila }); if (x?.[0]) { cerrar(); hojaComida(x[0]); } };
+  return html`<div class="form"><${Pestanas} et="Momento" op=${[['comida', 'Comida'], ['cena', 'Cena']]} v=${m} set=${setM} />
+    <div class="fila-entre"><span>Quién come en casa</span><${Quien} S=${S} f=${H} m=${m} /></div>
+    ${!casa.length ? html`<${Vacio}>Según vuestros horarios hoy no hay nadie en casa. Si no es así, toca el nombre.<//>`
+      : !quien.length ? html`<${Vacio}>Ya habéis elegido: ${ya.map(c => c.titulo).join(', ')}.<//>`
+        : ideas.length ? html`<p class="nota">Para ${quien.length === 2 ? 'los dos' : L.nombreDe(S, quien[0])}, con lo que hay en la despensa.</p>${ideas.map(o => html`<div class="propuesta suelta" key=${o.fila.sobras_de || o.fila.receta_id}><strong>${o.sobras ? 'Sobras: ' : ''}${o.fila.titulo}</strong><small>${o.minutos ? `${o.minutos} min · ` : ''}${o.motivo}</small><${Boton} tipo=${o.falta.length ? '' : 'pri'} onClick=${() => elegir(o)}>Hacemos esto<//></div>`)}`
+          : html`<${Vacio}>No hay nada en la despensa para vuestras recetas. Al registrar la compra se llena sola.<//>`}
+    ${quien.length > 0 && html`<button type="button" class="enlace" onClick=${() => { cerrar(); hojaElegir(H, m); }}>Elegir otro plato</button>`}</div>`;
+}
+export const hojaHoy = () => hoja('¿Qué hacemos hoy?', cerrar => html`<${QueHacemos} cerrar=${cerrar} />`);
+
 // ---------- Propuesta de menú ----------
 function ProponerMenu({ lunes, cerrar }) {
   const S = useDatos(), [todo, setT] = useState(false), [ps, setP] = useState(() => L.proponerMenu(S, lunes));

@@ -42,6 +42,32 @@ function Cambios({ semana, cerrar }) {
     <div class="acciones pega"><${Boton} tipo="pri" onClick=${async () => { if (await aplicarTodo(S, semana)) cerrar(); }}>Aceptar todos<//></div>`;
 }
 
+// ---------- Compra sin menú ----------
+function SinMenu({ semana, cerrar }) {
+  const S = useDatos(), [vuelta, setV] = useState(0), [parte, setQ] = useState(.8), [platos, setP] = useState(() => L.platosSemana(S, semana, 0, .8)), [tengo, setT] = useState([]);
+  const r = L.racionesEnCasa(S, semana), falta = L.faltaPara(S, semana, platos), total = platos.reduce((t, p) => t + p.n, 0), compra = falta.filter(x => !tengo.includes(x.k)), enCasa = falta.filter(x => tengo.includes(x.k));
+  const cambia = (id, d) => setP(platos.map(p => p.id === id ? { ...p, n: Math.max(0, Math.min(30, p.n + d)) } : p).filter(p => p.n));
+  const rehacer = (v, q) => { setV(v); setQ(q); setP(L.platosSemana(S, semana, v, q)); };
+  const guardar = async () => {
+    const nuevos = compra.filter(x => !x.item);
+    if (nuevos.length && !await insertar('lista', nuevos.map(x => ({ semana, nombre: x.nombre, cantidad: x.cantidad, unidad: x.unidad, categoria: x.categoria, motivo: x.motivo })))) return;
+    for (const x of compra.filter(x => x.item)) if (!await actualizar('lista', x.item.id, { cantidad: x.cantidad, unidad: x.unidad, fijado: true, motivo: [x.item.motivo, x.motivo].filter(Boolean).join(', ') })) return;
+    if (enCasa.length && !await insertar('inventario', enCasa.map(x => ({ nombre: x.nombre, ...x.faltan, categoria: x.categoria, ubicacion: ubicacionDe[x.categoria] })))) return;
+    aviso(compra.length ? 'Añadido a la lista' : 'Despensa actualizada'); cerrar();
+  };
+  return html`<div class="form"><p><strong>${r.total ? `Haríais ${L.cantidadTexto(r.total, 'ración')} en casa` : 'No hay comidas en casa por cubrir'}</strong> entre comidas y cenas: ${L.nombreDe(S, 1)} ${r[1]}, ${L.nombreDe(S, 2)} ${r[2]}.${r.guardadas ? ` Ya he restado ${L.cantidadTexto(r.guardadas, 'ración')} de sobras.` : ''}</p>
+    <${Pestanas} et="Cuánto comprar" op=${[[.8, 'Con margen'], [1, 'Para todas']]} v=${parte} set=${q => rehacer(vuelta, q)} />
+    <p class="nota">${parte < 1 ? 'Compra algo menos, por si algún día coméis fuera o improvisáis.' : 'Compra para todas las comidas en casa.'}</p>
+    <h3>Platos para elegir sobre la marcha, ${total} de ${r.total}</h3>
+    ${platos.length ? html`<div class="lista">${platos.map(p => { const x = S.recetas.find(q => q.id === p.id); return x && html`<div class="fila" key=${p.id}><span class="crece"><strong>${x.nombre}</strong><small>${x.minutos} min</small></span><span class="contador"><button type="button" class="redondo peq" aria-label=${`Menos raciones de ${x.nombre}`} onClick=${() => cambia(p.id, -1)}>−</button><b>${p.n}</b><button type="button" class="redondo peq" aria-label=${`Más raciones de ${x.nombre}`} onClick=${() => cambia(p.id, 1)}>+</button></span></div>`; })}</div>` : html`<${Vacio}>Ningún plato elegido.<//>`}
+    ${total > r.total && html`<p class="error">Son ${L.cantidadTexto(total - r.total, 'ración')} de más: puede que sobre comida.</p>`}
+    <div class="dos"><select aria-label="Añadir un plato" onChange=${e => { const id = e.target.value; e.target.value = ''; if (id) setP([...platos, { id, n: 2 }]); }}><option value="" selected>Añadir plato</option>${S.recetas.filter(q => q.ingredientes.length && q.momentos.some(m => m !== 'desayuno' && m !== 'merienda') && !platos.some(p => p.id === q.id)).sort((a, b) => a.nombre.localeCompare(b.nombre)).map(q => html`<option value=${q.id}>${q.nombre}</option>`)}</select><${Boton} onClick=${() => rehacer(vuelta + 1, parte)} disabled=${!r.total}>Otra propuesta<//></div>
+    ${falta.length > 0 && html`<h3>Falta comprar</h3><p class="nota">Marca lo que ya tengáis: no se comprará y quedará apuntado en la despensa.</p><div class="lista">${falta.map(x => { const si = tengo.includes(x.k); return html`<div class=${`fila ${si ? 'hecha' : ''}`} key=${x.k}><${Marca} hecho=${si} et=${`Ya tenemos: ${x.nombre}`} onClick=${() => setT(si ? tengo.filter(k => k !== x.k) : [...tengo, x.k])} /><span class="crece"><strong>${x.nombre}</strong><small>${x.item ? 'Ya está en la lista, sube la cantidad · ' : ''}${x.motivo}</small></span><span class="cant">${L.cantidadTexto(x.cantidad, x.unidad)}</span></div>`; })}</div>`}
+    ${platos.length > 0 && !falta.length && html`<p class="nota">Con lo que hay en la despensa y en la lista tenéis para todo.</p>`}
+    ${compra.some(x => x.categoria === 'carne') && html`<p class="nota">Congelad el mismo día la carne que no vayáis a usar en uno o dos días.</p>`}
+    ${falta.length > 0 && html`<div class="acciones pega"><${Boton} tipo="pri" onClick=${guardar}>${compra.length ? `Añadir ${compra.length} a la lista` : 'Guardar en la despensa'}<//></div>`}</div>`;
+}
+
 // ---------- Registrar compra ----------
 function Registrar({ items, cerrar }) {
   const S = useDatos(), [f, setF] = useState(items.map(i => ({ id: i.id, nombre: i.nombre, cantidad: String(+i.cantidad).replace('.', ','), unidad: i.unidad, ubicacion: ubicacionDe[i.categoria], caduca: '' })));
@@ -79,7 +105,8 @@ export function Compra({ par }) {
     ${v === 'lista' && html`<${Anadir} S=${S} semana=${semana} />
       ${viejos.length > 0 && html`<div class="franja"><span class="crece">Quedaron ${viejos.length} sin comprar de otra semana.</span><button type="button" class="enlace" onClick=${async () => { for (const i of viejos) await actualizar('lista', i.id, { semana }); }}>Traer aquí</button></div>`}
       ${c.total > 0 && html`<div class="franja destaca"><span class="crece"><strong>${c.total} ${c.total === 1 ? 'cambio' : 'cambios'} según el menú y la despensa</strong></span><button type="button" class="enlace" onClick=${() => hoja('Cambios en la lista', x => html`<${Cambios} semana=${semana} cerrar=${x} />`)}>Revisar</button></div>`}
-      ${!act.length && html`<${Vacio}>La lista está vacía. Planifica el menú y aquí aparecerá solo lo que falta en casa.<//>`}
+      <${Boton} onClick=${() => hoja('Preparar la compra', x => html`<${SinMenu} semana=${semana} cerrar=${x} />`)}>Preparar la compra<//>
+      ${!act.length && html`<${Vacio}>La lista está vacía. Toca «Preparar la compra» o apunta algo arriba.<//>`}
       ${CATEGORIAS.map(([k, t]) => { const is = act.filter(i => i.categoria === k).sort((x, y) => (x.estado === 'comprado') - (y.estado === 'comprado') || x.nombre.localeCompare(y.nombre)); return is.length > 0 && html`<${Seccion} key=${k} titulo=${t}><div class="lista">${is.map(i => html`<div class=${`fila ${i.estado === 'comprado' ? 'hecha' : ''}`} key=${i.id}><${Marca} hecho=${i.estado === 'comprado'} et=${`Comprado: ${i.nombre}`} onClick=${() => actualizar('lista', i.id, { estado: i.estado === 'comprado' ? 'pendiente' : 'comprado' })} /><button type="button" class="crece plano" onClick=${() => hojaItem(i)}><strong>${i.nombre}</strong>${i.motivo && html`<small>${i.motivo}</small>`}</button><span class="cant">${L.cantidadTexto(i.cantidad, i.unidad)}</span></div>`)}</div><//>`; })}
       ${desc.length > 0 && html`<details class="mas"><summary>${desc.length} descartados</summary><div class="lista">${desc.map(i => html`<div class="fila"><span class="crece">${i.nombre}, ${L.cantidadTexto(i.cantidad, i.unidad)}</span><button type="button" class="enlace" onClick=${() => actualizar('lista', i.id, { estado: 'pendiente' })}>Recuperar</button></div>`)}</div></details>`}
       ${comprados.length > 0 && html`<div class="acciones pega"><${Boton} tipo="pri" onClick=${() => hoja('Registrar compra', x => html`<${Registrar} items=${comprados} cerrar=${x} />`)}>Registrar compra (${comprados.length})<//></div>`}`}

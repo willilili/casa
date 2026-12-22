@@ -1,9 +1,9 @@
 import { html, useMemo } from './lib.js';
 import * as L from './logica.js';
 import { useDatos } from './datos.js';
-import { Icono, Persona, Seccion, Vacio } from './ui.js';
+import { Icono, Boton, Persona, Seccion, Vacio } from './ui.js';
 import { FilaBloque, hojaTurnos } from './calendario.js';
-import { hojaComida, Quien } from './comidas.js';
+import { hojaComida, hojaHoy, Quien } from './comidas.js';
 import { hojaProducto } from './despensa.js';
 import { TareasHoy } from './casa.js';
 import { textoSaldo } from './gastos.js';
@@ -35,7 +35,7 @@ export function Inicio() {
   const manana = L.sumar(H, 1), bm = L.bloquesDia(S, manana);
   return html`<${DiaDeLosDos} S=${S} f=${H} />
     ${avisos.map(([t, b, f]) => html`<div class="franja destaca" key=${t}><span class="crece">${t}</span><button type="button" class="enlace" onClick=${f}>${b}</button></div>`)}
-    <${Seccion} titulo="Qué comemos hoy" accion=${html`<a class="enlace" href="#comidas">Menú</a>`}><div class="lista">${comidas.map(([m, cs]) => (cs.length || m === 'comida' || m === 'cena') && html`<div class="fila" key=${m}><span class="crece"><small class="cap">${m}</small>${cs.length ? cs.map(c => html`<button type="button" class=${`plano ${c.hecha ? 'tachado' : ''}`} onClick=${() => hojaComida(c)}><strong>${c.sobras_de ? 'Sobras: ' : ''}${c.titulo}</strong></button>`) : html`<span class="suave">Sin planificar</span>`}</span><${Quien} S=${S} f=${H} m=${m} /></div>`)}</div><//>
+    <${Seccion} titulo="Qué comemos hoy" accion=${html`<a class="enlace" href="#comidas">Menú</a>`}><div class="lista">${comidas.map(([m, cs]) => (cs.length || m === 'comida' || m === 'cena') && html`<div class="fila" key=${m}><span class="crece"><small class="cap">${m}</small>${cs.length ? cs.map(c => html`<button type="button" class=${`plano ${c.hecha ? 'tachado' : ''}`} onClick=${() => hojaComida(c)}><strong>${c.sobras_de ? 'Sobras: ' : ''}${c.titulo}</strong></button>`) : html`<span class="suave">Sin planificar</span>`}</span><${Quien} S=${S} f=${H} m=${m} /></div>`)}</div><${Boton} onClick=${hojaHoy}>¿Qué hacemos hoy?<//><//>
     <${Seccion} titulo="Tareas de hoy" accion=${html`<a class="enlace" href="#casa">Casa</a>`}><${TareasHoy} S=${S} /><//>
     <${Seccion} titulo="Compra" accion=${html`<a class="enlace" href="#compra">Lista</a>`}><div class="lista"><div class="fila"><span class="crece"><strong>${falta.length ? `Faltan ${falta.length} ${falta.length === 1 ? 'producto' : 'productos'}` : 'No falta nada en la lista'}</strong>${falta.length > 0 && html`<small>${falta.slice(0, 6).map(i => i.nombre).join(', ')}${falta.length > 6 ? '…' : ''}</small>`}<small>${compra ? `Próxima compra: ${L.fechaLarga(compra.fecha)}, ${compra.inicio.slice(0, 5)} · ${L.nombreDe(S, compra.persona)}` : 'Sin día de compra asignado'}</small></span></div></div><//>
     ${cad.length > 0 && html`<${Seccion} titulo="Caduca pronto" accion=${html`<a class="enlace" href="#despensa">Despensa</a>`}><div class="lista">${cad.slice(0, 5).map(i => html`<button type="button" class="fila" key=${i.id} onClick=${() => hojaProducto(i)}><span class="crece"><strong>${i.nombre}</strong></span><small class="alerta">${L.caducaTexto(i)}</small></button>`)}</div><//>`}

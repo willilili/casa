@@ -431,6 +431,99 @@ export function proponerMenu(S0, lunes, momentos = ['comida', 'cena']) {
   return out;
 }
 
+// ---------- Sin menú: compra para la semana e ideas para hoy ----------
+// Raciones que se comerán en casa y todavía no tienen plato ni sobras guardadas
+export function racionesEnCasa(S, semana) {
+  const H = hoy(), r = { 1: 0, 2: 0, total: 0, guardadas: 0 };
+  for (const f of semanaDe(semana)) for (const m of ['comida', 'cena']) {
+    if (f < H || (f === H && ahoraMin() > VENTANA[m][1])) continue;
+    const ya = S.comidas.filter(c => c.fecha === f && c.momento === m).flatMap(c => c.personas);
+    for (const p of [1, 2]) if (!ya.includes(p) && presencia(S, f, m, p).donde !== 'fuera') { r[p]++; r.total++; }
+  }
+  const f = semana > H ? semana : H, prometidas = S.comidas.filter(c => c.sobras_de && !c.hecha).reduce((t, c) => t + comensales(S, c).length, 0);
+  r.guardadas = Math.min(r.total, Math.max(0, Math.floor(S.inventario.filter(i => i.unidad === 'ración' && sirve({ i }, f)).reduce((t, i) => t + +i.cantidad, 0)) - prometidas));
+  r.total -= r.guardadas;
+  return r;
+}
+// Despensa más lo apuntado en la lista de esa semana, menos lo que gastará el menú que ya haya
+function lotesSemana(S, semana) {
+  const lotes = [...crearLotes(S), ...deSemana(S, semana).filter(i => i.estado !== 'descartado').map(i => ({ i, k: clave(i.nombre), ...aBase(i.cantidad, i.unidad) }))], dom = sumar(semana, 6);
+  for (const c of S.comidas.filter(x => !x.hecha && !x.sobras_de && x.fecha >= hoy() && x.fecha <= dom).sort(ordenComida)) {
+    const r = receta(S, c); if (r) for (const g of r.ingredientes) { const b = aBase(g.cantidad * raciones(S, c) / r.raciones, g.unidad); gastar(lotes, g.nombre, b.c, b.u, c.fecha); }
+  }
+  return lotes;
+}
+const gastarPlato = (lotes, r, n, f) => r.ingredientes.map(g => { const b = aBase(g.cantidad * n / r.raciones, g.unidad); return { g, u: b.u, pide: b.c, ...gastar(lotes, g.nombre, b.c, b.u, f) }; });
+const principal = r => r.momentos.some(m => m === 'comida' || m === 'cena') && r.ingredientes.length > 0;
+// Platos sin día asignado, sin pasarse nunca de las raciones que se comerán en casa
+export function platosSemana(S, semana, vuelta = 0, parte = 1) {
+  const H = hoy(), f = semana > H ? semana : H, lotes = lotesSemana(S, semana), out = new Map(), carnes = new Set(), ingr = new Set();
+  let queda = Math.ceil(racionesEnCasa(S, semana).total * parte);
+  const buenas = S.recetas.filter(principal), rs = buenas.some(r => r.habitual) ? buenas.filter(r => r.habitual) : buenas;
+  const liada = semanaDe(semana).filter(d => d >= H).every(d => [1, 2].some(p => ['cargado', 'normal'].includes(carga(S, d, p))));
+  const giro = Math.round(diasEntre('2026-01-05', semana) / 7) + vuelta * 3;
+  while (queda > 0) {
+    let mejor = null;
+    rs.forEach((r, i) => {
+      const n = r.raciones >= 4 && r.conserva_dias >= 3 ? r.raciones : Math.min(2, queda), veces = out.get(r.id)?.veces || 0;
+      if (n > queda || veces >= 2) return;
+      let s = -4 * veces + ((i * 5 + giro * 3) % 7) / 3;
+      if (S.comidas.some(c => c.receta_id === r.id && c.fecha < f && diasEntre(c.fecha, f) <= 4)) s -= 3;
+      if (liada && r.minutos <= 20) s += 1;
+      let hay = 0;
+      for (const g of r.ingredientes) {
+        const k = clave(g.nombre), l = lotes.find(q => q.k === k && q.c > 0 && sirve(q, f));
+        if (l) { hay++; if (l.i.caduca && diasEntre(f, l.i.caduca) <= 5) s += 4; }
+        if (g.categoria === 'carne') { if (carnes.has(k)) s -= 2; } else if (ingr.has(k)) s += .5;
+      }
+      s += 4 * hay / r.ingredientes.length;
+      if (!mejor || s > mejor.s) mejor = { r, n, s };
+    });
+    if (!mejor) break;
+    const { r, n } = mejor, x = out.get(r.id) || { id: r.id, n: 0, veces: 0 };
+    x.n += n; x.veces++; out.set(r.id, x); queda -= n;
+    gastarPlato(lotes, r, n, f);
+    for (const g of r.ingredientes) (g.categoria === 'carne' ? carnes : ingr).add(clave(g.nombre));
+  }
+  return [...out.values()].map(({ id, n }) => ({ id, n }));
+}
+// Lo que falta comprar para esos platos
+export function faltaPara(S, semana, platos) {
+  const H = hoy(), f = semana > H ? semana : H, lotes = lotesSemana(S, semana), nec = new Map();
+  for (const { id, n } of platos) {
+    const r = S.recetas.find(x => x.id === id); if (!r || !n) continue;
+    for (const { g, u, falta } of gastarPlato(lotes, r, n, f)) if (falta) {
+      const k = clave(g.nombre) + '|' + u, x = nec.get(k) || { k, nombre: g.nombre, categoria: g.categoria || 'otros', u, c: 0, para: new Set() };
+      x.c += falta; x.para.add(r.nombre); nec.set(k, x);
+    }
+  }
+  return [...nec.values()].map(x => {
+    const item = deSemana(S, semana).find(i => i.estado === 'pendiente' && clave(i.nombre) + '|' + aBase(1, i.unidad).u === x.k);
+    return { k: x.k, nombre: x.nombre, categoria: x.categoria, item, faltan: paraComprar(x.c, x.u), ...paraComprar(x.c + (item ? aBase(item.cantidad, item.unidad).c : 0), x.u), motivo: x.para.size > 2 ? `${[...x.para].slice(0, 2).join(', ')} y ${x.para.size - 2} más` : [...x.para].join(', ') };
+  });
+}
+// Hasta tres ideas para una comida de hoy: primero sobras, luego lo que se puede hacer con lo que hay
+export function ideasPara(S, f, m, quien) {
+  const n = quien.length, out = [], limite = quien.every(p => ['cargado', 'normal'].includes(carga(S, f, p))) ? 25 : 90;
+  for (const o of S.comidas) {
+    const r = o.hecha && !o.sobras_de && receta(S, o); if (!r) continue;
+    const ls = S.inventario.filter(i => i.origen_comida === o.id && +i.cantidad > 0 && sirve({ i }, f));
+    const hay = ls.reduce((t, i) => t + +i.cantidad, 0) - S.comidas.filter(c => c.sobras_de === o.id && !c.hecha).reduce((t, c) => t + comensales(S, c).length, 0);
+    if (hay >= n) out.push({ s: 50, falta: [], motivo: `Hay ${cantidadTexto(hay, 'ración')} en la nevera.`, sobras: true, fila: { titulo: o.titulo, receta_id: o.receta_id, sobras_de: o.id, raciones_extra: 0 } });
+  }
+  for (const r of S.recetas) {
+    if (!r.momentos.includes(m) || !r.ingredientes.length) continue;
+    const base = lotesSemana({ ...S, lista: [] }, lunesDe(f)), copia = () => base.map(l => ({ ...l }));
+    const z = gastarPlato(copia(), r, n, f), falta = z.filter(x => x.falta).map(x => x.g.nombre), hay = z.length - falta.length;
+    if (!hay) continue;
+    const cad = z.flatMap(x => x.usos).map(u => u.l.i).filter(i => i.caduca && diasEntre(f, i.caduca) <= 4).sort((a, b) => a.caduca < b.caduca ? -1 : 1)[0];
+    const extra = r.raciones >= 4 && r.raciones > n && r.conserva_dias > 0 && !falta.length && gastarPlato(copia(), r, r.raciones, f).every(x => !x.falta) ? r.raciones - n : 0;
+    const s = -6 * falta.length + (cad ? 5 : 0) + (r.habitual ? 2 : 0) - (r.minutos > limite ? 5 : 0) - (S.comidas.some(c => c.receta_id === r.id && c.fecha < f && diasEntre(c.fecha, f) <= 3) ? 3 : 0) - r.minutos / 60;
+    out.push({ s, falta, minutos: r.minutos, motivo: (cad ? `Aprovecha ${cad.nombre.toLowerCase()}, que ${caducaTexto(cad)}. ` : '') + (falta.length ? `Falta: ${falta.join(', ').toLowerCase()}.` : 'Tenéis todo.') + (extra ? ` Salen ${extra} raciones más para guardar.` : ''), fila: { titulo: r.nombre, receta_id: r.id, sobras_de: null, raciones_extra: extra } });
+  }
+  return out.sort((a, b) => b.s - a.s).slice(0, 3);
+}
+
 export function porCaducar(S, dias = 3) {
   const lim = sumar(hoy(), dias);
   return S.inventario.filter(i => +i.cantidad > 0 && i.caduca && i.caduca <= lim).sort((a, b) => a.caduca < b.caduca ? -1 : 1);
