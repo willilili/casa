@@ -17,7 +17,7 @@ const cargarLector = () => lector ||= (async () => {
 })().catch(e => { lector = null; throw e; });
 
 export async function abrirImagen(archivo) {
-  const b = await createImageBitmap(archivo), k = Math.min(1, 4000 / Math.max(b.width, b.height)), c = document.createElement('canvas');
+  const b = await createImageBitmap(archivo), k = Math.min(1, 2800 / Math.max(b.width, b.height)), c = document.createElement('canvas');
   c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
   const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); b.close?.();
   return c;
@@ -28,21 +28,41 @@ const claridad = (c, x, y, w, h) => { const d = c.getContext('2d').getImageData(
 const tramos = (es, n, min) => { const r = []; let a = null; for (let i = 0; i <= n; i++) { if (i < n && !es(i)) a ??= i; else if (a != null) { if (i - a >= min) r.push([a, i]); a = null; } } return r; };
 
 // Filas de la tabla con un nombre y siete columnas de ancho parecido. Una línea es un trazo fino más oscuro que lo que tiene a cada lado;
-// así sirven las líneas grises y no se confunden con casillas resaltadas.
+// así sirven las líneas grises y no se confunden con casillas resaltadas. Las columnas se deducen de las filas más claras y se aplican a
+// todas: una fila con colores, iconos o casillas unidas también sale en la lista.
 export function filasDe(c) {
   const { width: w, height: h } = c, g = claridad(c, 0, 0, w, h), dist = [Math.max(2, Math.round(w / 600)), Math.max(3, Math.round(w / 350))], v = (x, y) => x < 0 || y < 0 || x >= w || y >= h ? 255 : g[y * w + x];
-  const trazo = (x, y, dx, dy) => dist.some(s => Math.min(v(x - dx * s, y - dy * s), v(x + dx * s, y + dy * s)) - v(x, y) > 35);
-  const lineaH = y => { let n = 0; for (let x = 0; x < w; x++) if (trazo(x, y, 0, 1)) n++; return n > w * .6; };
+  const lados = (x, y, dx, dy, s) => Math.min(v(x - dx * s, y - dy * s), v(x + dx * s, y + dy * s));
+  const trazo = (x, y, dx, dy) => dist.some(s => lados(x, y, dx, dy, s) - v(x, y) > 35);
+  // Parte de un recorrido que es línea, contando solo donde los dos lados son claros: junto a un color no se puede saber
+  const parte = (n, punto, dx, dy) => { let si = 0, util = 0; for (let i = 0; i < n; i++) { const [x, y] = punto(i), t = trazo(x, y, dx, dy); if (t) si++; if (t || Math.max(...dist.map(s => lados(x, y, dx, dy, s))) > 190) util++; } return { si: si / n, util: util / n, de: util ? si / util : 0 }; };
+  const esLinea = (q, min) => q.si > min || (q.util > .25 && q.si > .2 && q.de > min);
+  const bandas = tramos(y => esLinea(parte(w, i => [i, y], 0, 1), .6), h, 8);
+  const columnas = ([y0, y1]) => {
+    const ps = Array.from({ length: w }, (_, x) => parte(y1 - y0, i => [x, y0 + i], 1, 0));
+    return siete(tramos(x => ps[x].si > .8, w, w * .02)) || siete(tramos(x => esLinea(ps[x], .8), w, w * .02));
+  };
+  const siete = cs => {
+    for (let i = cs.length - 7; i > 0; i--) { const dias = cs.slice(i, i + 7), an = dias.map(([a, b]) => b - a); if (Math.max(...an) < Math.min(...an) * 1.6) return { dias, nombre: [cs[Math.max(0, i - 2)][0], dias[0][0]], quien: cs[i > 1 && cs[i - 2][0] > 0 ? i - 2 : i - 1] }; }
+  };
+  const vistas = bandas.map(b => ({ b, col: columnas(b) })), buenas = vistas.filter(f => f.col); if (!buenas.length) return [];
+  const medio = xs => xs.sort((p, q) => p - q)[xs.length >> 1], ref = { dias: [0, 1, 2, 3, 4, 5, 6].map(i => [0, 1].map(j => medio(buenas.map(f => f.col.dias[i][j])))), nombre: [0, 1].map(j => medio(buenas.map(f => f.col.nombre[j]))), quien: [0, 1].map(j => medio(buenas.map(f => f.col.quien[j]))) };
+  const bordes = [...ref.dias.map(d => d[0] - 1), ref.dias[6][1]], cerca = Math.max(2, Math.round(w / 400));
+  // ¿Pasan por aquí, a esta altura, las líneas verticales de la tabla?
+  const enTabla = y => bordes.filter(x => { for (let k = -cerca; k <= cerca; k++) if (trazo(x + k, y, 1, 0)) return true; return false; }).length >= 3;
   const r = [];
-  for (const [y0, y1] of tramos(lineaH, h, 10)) {
-    const lineaV = x => { let n = 0; for (let y = y0; y < y1; y++) if (trazo(x, y, 1, 0)) n++; return n > (y1 - y0) * .8; };
-    const cs = tramos(lineaV, w, w * .02);
-    for (let i = cs.length - 7; i > 0; i--) {
-      const dias = cs.slice(i, i + 7), an = dias.map(([a, b]) => b - a);
-      if (Math.max(...an) < Math.min(...an) * 1.6) { r.push({ y0, y1, dias, nombre: [cs[Math.max(0, i - 2)][0], dias[0][0]] }); break; }
-    }
+  for (const { b: [y0, y1], col } of vistas) {
+    if (col) { r.push({ y0, y1, ...col }); continue; }
+    // Sin columnas propias: se recorta a la parte que está dentro de la tabla
+    let a = y0, z = y1; while (a < z && !enTabla(a)) a++; while (z > a && !enTabla(z - 1)) z--;
+    let n = 0; for (let y = a; y < z; y++) if (enTabla(y)) n++;
+    if (z - a >= 8 && n > (z - a) * .5) r.push({ y0: a, y1: z, ...ref });
   }
-  return r;
+  // Turnos partidos: si la línea que separa dos filas no cruza la casilla del nombre, son de la misma persona
+  const [n0, n1] = ref.quien, corta = (a, b) => { for (let y = a - 2; y <= b + 1; y++) if (esLinea(parte(n1 - n0 - 4, i => [n0 + 2 + i, y], 0, 1), .5)) return true; return false; };
+  const juntas = [];
+  for (const f of r) { const u = juntas.at(-1); if (u && f.y0 - u.y1 < 8 && !corta(u.y1, f.y0)) { u.partes.push([f.y0, f.y1]); u.y1 = f.y1; } else juntas.push({ ...f, partes: [[f.y0, f.y1]] }); }
+  return juntas;
 }
 // Quita el resaltado: los puntos de color se comparan con el tono del resaltado y los demás con el blanco.
 function aplanar(c, x, y, w, h) {
@@ -70,16 +90,40 @@ export function horasDe(texto) {
   }
   return r;
 }
+// Lunes de la semana escrita en la cabecera, si la captura la incluye
+export async function semanaDeCabecera(c, fs) {
+  if (!fs.length) return null;
+  const w = await cargarLector(), f = fs[0], votos = {};
+  for (const i of [0, 1, 2, 3]) for (const k of [4, 3]) {
+    const [a, b] = f.dias[i], { data } = await w.recognize(recorte(c, [a + 1, b - 1], f.y0 + 1, f.y1 - 1, c.width > 2200 ? k / 2 : k, true));
+    const m = data.text.match(/(\d{1,2})\s?[\/.-]\s?(\d{1,2})\s?[\/.-]\s?(20\d{2})/); if (!m) continue;
+    const d = new Date(+m[3], m[2] - 1, +m[1], 12); if (d.getDate() !== +m[1] || d.getDay() !== i + 1) continue;
+    d.setDate(d.getDate() - i); const l = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+    if ((votos[l] = (votos[l] || 0) + 1) === 2) return l;   // hacen falta dos lecturas iguales
+  }
+  return null;
+}
 // Devuelve siete días: [{ turnos: [{inicio, fin}], dudoso }]
 export async function leerFila(c, f) {
-  const w = await cargarLector(), dias = [];
-  for (const [x0, x1] of f.dias) {
-    const cel = [x0 + 1, x1 - 1], y0 = f.y0 + 1, y1 = f.y1 - 1, g = claridad(c, cel[0], y0, cel[1] - cel[0], y1 - y0);
-    if (g.reduce((n, v) => n + (v < 110), 0) < 12) { dias.push({ turnos: [], dudoso: false }); continue; }
-    let turnos = [];
-    for (const k of [4, 3, 2].map(k => c.width > 2200 ? k / 2 : k)) { const { data } = await w.recognize(recorte(c, cel, y0, y1, k, true)); turnos = horasDe(data.text); if (turnos.length) break; }
+  const w = await cargarLector(), partes = [];
+  for (const p of f.partes) partes.push(await leerParte(w, c, f.dias, p));
+  return f.dias.map((_, i) => ({ turnos: partes.flatMap(p => p[i].turnos), dudoso: partes.some(p => p[i].dudoso) }));
+}
+async function leerParte(w, c, columnas, [a, b]) {
+  const dias = [];
+  for (const [x0, x1] of columnas) {
+    const cel = [x0 + 1, x1 - 1], y0 = a + 1, y1 = b - 1, g = claridad(c, cel[0], y0, cel[1] - cel[0], y1 - y0);
+    if (g.reduce((n, v) => n + (v < 110), 0) < 54 * (c.width / 1178) ** 2)   // vacía, o solo con el dibujo de un comentario
+      { dias.push({ turnos: [], dudoso: false }); continue; }
+    // Cada casilla se lee a varios tamaños: vale si dos lecturas coinciden; si no, se marca para revisar
+    const vistas = {}; let turnos = [], seguro = false;
+    for (const k of [4, 3, 2, 5]) {
+      const { data } = await w.recognize(recorte(c, cel, y0, y1, c.width > 2200 ? k / 2 : k, true)), hs = horasDe(data.text); if (!hs.length) continue;
+      const q = JSON.stringify(hs); vistas[q] = (vistas[q] || 0) + 1; if (!turnos.length) turnos = hs;
+      if (vistas[q] === 2) { turnos = hs; seguro = true; break; }
+    }
     const largo = ({ inicio: a, fin: b }) => (b.slice(0, 2) * 60 + +b.slice(3) - a.slice(0, 2) * 60 - a.slice(3) + 1440) % 1440 > 720;
-    dias.push({ turnos, dudoso: !turnos.length || turnos.some(largo) });
+    dias.push({ turnos, dudoso: !seguro || turnos.some(largo) });
   }
   return dias;
 }
@@ -90,7 +134,7 @@ export function Captura({ archivo, alLeer, cancelar }) {
     try { const c = await abrirImagen(archivo), fs = filasDe(c); if (vivo) set({ c, fs: fs.map(f => ({ f, img: nombreFila(c, f) })) }); }
     catch { if (vivo) set({ error: 'No se ha podido abrir la imagen. Prueba con una captura de pantalla.' }); }
   })(); return () => { vivo = false; }; }, []);
-  const elegir = async f => { setN(true); try { alLeer(await leerFila(e.c, f)); } catch { setN(false); set({ ...e, error: 'No se ha podido leer. La primera vez hace falta conexión; inténtalo otra vez.' }); } };
+  const elegir = async f => { setN(true); try { alLeer(await leerFila(e.c, f), await semanaDeCabecera(e.c, e.fs.map(x => x.f))); } catch { setN(false); set({ ...e, error: 'No se ha podido leer. La primera vez hace falta conexión; inténtalo otra vez.' }); } };
   return html`<div class="form">${n ? html`<p class="nota" role="status">Leyendo los turnos… La primera vez puede tardar un poco.</p>` : html`
     ${e.error && html`<p class="error" role="alert">${e.error}</p>`}
     ${!e.fs && !e.error && html`<p class="nota" role="status">Buscando la tabla…</p>`}

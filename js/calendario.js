@@ -38,11 +38,11 @@ function Turnos({ lunes: l0, persona, cerrar }) {
   const total = lista.reduce((t, x) => { if (!x.inicio || !x.fin) return t; const d = L.min(x.fin) - L.min(x.inicio); return t + (d <= 0 ? d + 1440 : d); }, 0);
   const copiar = () => { const prev = guardados(L.sumar(lunes, -7)); if (!prev.length) return aviso('La semana anterior no tiene turnos.', true); setF(prev.map(e => ({ fecha: L.sumar(e.fecha, 7), titulo: e.titulo, inicio: h5(e.inicio), fin: h5(e.fin) }))); };
   // Lo leído sustituye a los turnos de la semana en pantalla; no se guarda hasta pulsar el botón
-  const leido = ds => {
-    setFoto(null); const antes = guardados(lunes), n = ds.reduce((t, d) => t + d.turnos.length, 0);
+  const leido = (ds, semana) => {
+    const l = semana || lunes, dias = L.semanaDe(l), otra = l !== lunes; setFoto(null); setL(l); const antes = guardados(l), n = ds.reduce((t, d) => t + d.turnos.length, 0);
     setD(dias.filter((_, i) => ds[i].dudoso)); if (!n) return aviso('No he encontrado horas en esa fila.', true);
     setErr(''); setF(ds.flatMap((d, i) => d.turnos.map(t => ({ titulo: 'Trabajo', fecha: dias[i], ...t, ...(e => e && { id: e.id, titulo: e.titulo })(antes.find(e => e.fecha === dias[i] && h5(e.inicio) === t.inicio && h5(e.fin) === t.fin)) }))));
-    aviso(`${n} ${n === 1 ? 'turno leído' : 'turnos leídos'}. Revísalos antes de guardar`);
+    aviso(`${n} ${n === 1 ? 'turno leído' : 'turnos leídos'}${otra ? `, semana del ${L.fechaCorta(l)}` : ''}. Revísalos antes de guardar`);
   };
   if (foto) return html`<${Captura} archivo=${foto} alLeer=${leido} cancelar=${() => setFoto(null)} />`;
   const guardar = async () => {
