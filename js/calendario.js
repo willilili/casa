@@ -3,6 +3,7 @@ import * as L from './logica.js';
 import { useDatos, insertar, actualizar, borrar, aviso } from './datos.js';
 import { Icono, Boton, Persona, Seccion, Vacio, Pestanas, NavSemana, Formulario, Borrar, hoja, h5, opPersonas } from './ui.js';
 import { hojaSesion } from './casa.js';
+import { Captura } from './captura.js';
 
 const TIPOS = [['trabajo', 'Trabajo'], ['clase', 'Clase'], ['estudio', 'Estudio'], ['cita', 'Cita'], ['personal', 'Personal'], ['compra', 'Compra'], ['cocina', 'Cocinar'], ['descanso', 'Descanso'], ['pareja', 'Tiempo juntos'], ['otro', 'Otro']];
 const rango = b => `${L.hora(b.ini)}–${L.hora(b.fin)}${b.fin > 1440 ? ' (+1)' : ''}`;
@@ -28,7 +29,7 @@ export function hojaEvento(S, valores, alGuardar) {
 
 // ---------- Turnos de la semana ----------
 function Turnos({ lunes: l0, persona, cerrar }) {
-  const S = useDatos(), [lunes, setL] = useState(l0), [p, setP] = useState(persona || 1), [filas, setF] = useState(null), [err, setErr] = useState('');
+  const S = useDatos(), [lunes, setL] = useState(l0), [p, setP] = useState(persona || 1), [filas, setF] = useState(null), [err, setErr] = useState(''), [foto, setFoto] = useState(null), [dudas, setD] = useState([]);
   const dias = L.semanaDe(lunes);
   const guardados = l => S.eventos.filter(e => e.tipo === 'trabajo' && e.persona === p && e.fecha >= l && e.fecha <= L.sumar(l, 6)).sort((a, b) => a.inicio < b.inicio ? -1 : 1);
   const lista = filas || guardados(lunes).map(e => ({ id: e.id, titulo: e.titulo, fecha: e.fecha, inicio: h5(e.inicio), fin: h5(e.fin) }));
@@ -36,6 +37,14 @@ function Turnos({ lunes: l0, persona, cerrar }) {
   const anadir = f => { const u = lista.at(-1); setF([...lista, { fecha: f, titulo: u?.titulo || 'Trabajo', inicio: u?.inicio || '09:00', fin: u?.fin || '15:00' }]); };
   const total = lista.reduce((t, x) => { if (!x.inicio || !x.fin) return t; const d = L.min(x.fin) - L.min(x.inicio); return t + (d <= 0 ? d + 1440 : d); }, 0);
   const copiar = () => { const prev = guardados(L.sumar(lunes, -7)); if (!prev.length) return aviso('La semana anterior no tiene turnos.', true); setF(prev.map(e => ({ fecha: L.sumar(e.fecha, 7), titulo: e.titulo, inicio: h5(e.inicio), fin: h5(e.fin) }))); };
+  // Lo leído sustituye a los turnos de la semana en pantalla; no se guarda hasta pulsar el botón
+  const leido = ds => {
+    setFoto(null); const antes = guardados(lunes), n = ds.reduce((t, d) => t + d.turnos.length, 0);
+    setD(dias.filter((_, i) => ds[i].dudoso)); if (!n) return aviso('No he encontrado horas en esa fila.', true);
+    setErr(''); setF(ds.flatMap((d, i) => d.turnos.map(t => ({ titulo: 'Trabajo', fecha: dias[i], ...t, ...(e => e && { id: e.id, titulo: e.titulo })(antes.find(e => e.fecha === dias[i] && h5(e.inicio) === t.inicio && h5(e.fin) === t.fin)) }))));
+    aviso(`${n} ${n === 1 ? 'turno leído' : 'turnos leídos'}. Revísalos antes de guardar`);
+  };
+  if (foto) return html`<${Captura} archivo=${foto} alLeer=${leido} cancelar=${() => setFoto(null)} />`;
   const guardar = async () => {
     if (lista.some(x => !x.inicio || !x.fin || x.inicio === x.fin)) return setErr('Revisa las horas: falta alguna o el inicio y el fin son iguales.');
     const antes = guardados(lunes); let ok = true;
@@ -44,8 +53,10 @@ function Turnos({ lunes: l0, persona, cerrar }) {
     ok = await insertar('eventos', lista.filter(x => !x.id).map(x => ({ persona: p, tipo: 'trabajo', titulo: x.titulo || 'Trabajo', fecha: x.fecha, inicio: x.inicio, fin: x.fin }))) && ok;
     if (ok) { aviso('Turnos guardados'); cerrar(); } else setF(null);
   };
-  return html`<div class="form"><${Pestanas} et="Persona" op=${opPersonas(S, false)} v=${p} set=${x => { setP(x); setF(null); }} />
-    <${NavSemana} lunes=${lunes} set=${x => { setL(x); setF(null); }} />
+  return html`<div class="form"><${Pestanas} et="Persona" op=${opPersonas(S, false)} v=${p} set=${x => { setP(x); setF(null); setD([]); }} />
+    <${NavSemana} lunes=${lunes} set=${x => { setL(x); setF(null); setD([]); }} />
+    <label class="btn">Leer de una captura<input type="file" accept="image/*" class="oculto" onChange=${e => { const a = e.target.files[0]; e.target.value = ''; if (a) setFoto(a); }} /></label>
+    ${dudas.length > 0 && html`<p class="franja"><span>Comprueba en la captura: ${dudas.map(L.nombreDia).join(', ')}. Hay algo escrito que no he leído bien.</span></p>`}
     <div class="fila-entre"><span><strong>${(total / 60).toLocaleString('es-ES', { maximumFractionDigits: 1 })} h</strong> de turnos</span><button type="button" class="enlace" onClick=${copiar}>Copiar semana anterior</button></div>
     <div class="lista">${dias.map(f => html`<div class="turno-dia" key=${f}><div class="fila-entre"><strong>${L.nombreDia(f)} ${+f.slice(8)}</strong><button type="button" class="redondo peq" aria-label=${`Añadir turno el ${L.nombreDia(f)}`} onClick=${() => anadir(f)}><${Icono} n="mas" t="20" /></button></div>
       ${lista.map((x, i) => x.fecha === f && html`<div class="turno"><input type="time" aria-label="Empieza" value=${x.inicio} onInput=${e => cambiar(i, { inicio: e.target.value })} /><span>a</span><input type="time" aria-label="Termina" value=${x.fin} onInput=${e => cambiar(i, { fin: e.target.value })} /><button type="button" class="redondo peq" aria-label="Quitar turno" onClick=${() => setF(lista.filter((_, j) => j !== i))}><${Icono} n="cerrar" t="18" /></button></div>`)}</div>`)}</div>

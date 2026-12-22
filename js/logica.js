@@ -290,7 +290,7 @@ export function proponerSemana(S0, lunes) {
 }
 
 // ---------- Comidas ----------
-export const MOMENTOS = ['desayuno', 'comida', 'merienda', 'cena'];
+export const MOMENTOS = ['desayuno', 'comida', 'cena'];   // la base de datos admite también 'merienda', que no se muestra
 const VENTANA = { desayuno: [420, 630, 20], comida: [780, 960, 40], merienda: [1020, 1170, 15], cena: [1200, 1410, 30] };
 export function presencia(S, f, m, p) {
   const x = S.presencias.find(q => q.fecha === f && q.momento === m && q.persona === p);
